@@ -2,44 +2,29 @@ export type DayOfWeek = "Mo" | "Di" | "Mi" | "Do" | "Fr";
 
 export type LessonStatus = "regular" | "cancelled" | "substituted" | "room_changed" | "exam";
 
-export interface TimetableEntry {
-  id: string;
-  day: DayOfWeek;
-  period: number; // 1-8
-  time: string;
-  subject: string;
-  teacher: string;
-  room: string;
-  targetClass: string; // e.g. "10A", "11B", "Q12", "Privat", "Uni"
-  status: LessonStatus;
-  color?: string; // Hex color code for lesson card
-  substituteTeacher?: string;
-  substituteRoom?: string;
-  note?: string;
-}
+export type GradeScale = "1-6" | "0-15";
 
-export type SubstitutionType = "Entfall" | "Vertretung" | "Raumänderung" | "Selbststudium" | "Klausur";
+export type TaskCategory = "homework" | "exam" | "short_test" | "presentation" | "project" | "other";
 
-export interface SubstitutionNotice {
-  id: string;
-  date: string;
-  period: number;
-  targetClass: string;
-  subject: string;
-  originalTeacher: string;
-  substituteTeacher: string;
-  room: string;
-  type: SubstitutionType;
-  info: string;
-  timestamp: string;
-}
+export type GradeType = "exam" | "short_test" | "oral" | "presentation" | "homework" | "custom";
+
+export type ActiveTab =
+  | "timetable"
+  | "homework"
+  | "grades"
+  | "school_hub"
+  | "ai"
+  | "settings"
+  | "admin"
+  | "impressum"
+  | "datenschutz";
 
 export interface AuthUser {
   id: string;
   email: string;
   planType: "free" | "premium";
-  role?: "admin" | "user";
-  banned?: boolean;
+  role: "admin" | "user";
+  banned: boolean;
   createdAt: string;
 }
 
@@ -47,16 +32,40 @@ export interface UserConfig {
   planType: "free" | "premium";
   organizationName?: string;
   customLogoUrl?: string;
-  showWatermark?: boolean;
   primaryColor?: string;
-  liveSyncIntervalSeconds: number;
-  webhookUrl: string;
-  notifyOnSubstitutions: boolean;
+  showWatermark?: boolean;
+  liveSyncIntervalSeconds?: number;
+  webhookUrl?: string;
+  notifyOnSubstitutions?: boolean;
+  gradeScale?: GradeScale;
 }
 
-export type ActiveTab = "timetable" | "school_hub" | "homework" | "grades" | "ai" | "freemium" | "admin" | "impressum" | "datenschutz";
+export interface TimetableEntry {
+  id: string;
+  day: DayOfWeek;
+  period: number;
+  time: string;
+  subject: string;
+  teacher: string;
+  room: string;
+  targetClass: string;
+  status: LessonStatus;
+  color?: string;
+  substituteTeacher?: string;
+  substituteRoom?: string;
+  note?: string;
+}
 
-export type TaskCategory = "homework" | "exam" | "short_test" | "presentation" | "project" | "other";
+export interface UserSubject {
+  id: string;
+  name: string;
+  code?: string;
+  color?: string;
+  targetGrade?: number;
+  oralRatio?: number;
+  teacher?: string;
+  room?: string;
+}
 
 export interface HomeworkItem {
   id: string;
@@ -65,53 +74,32 @@ export interface HomeworkItem {
   description?: string;
   dueDate: string;
   targetClass?: string;
-  category?: TaskCategory; // "homework" | "exam" | "short_test" | "presentation" | "project"
+  category?: TaskCategory;
   priority: "low" | "medium" | "high";
   completed: boolean;
   createdAt: string;
-}
-
-export type GradeType = "exam" | "short_test" | "oral" | "presentation" | "homework" | "custom";
-
-export interface UserSubject {
-  id: string;
-  name: string;
-  code?: string;
-  color?: string;
-  targetGrade?: number; // e.g. 2.0
-  oralRatio?: number; // percentage of oral grade (e.g. 50%)
-  teacher?: string;
-  room?: string;
 }
 
 export interface GradeEntry {
   id: string;
   subject: string;
   title: string;
-  value: number; // 1.0 - 6.0
-  weight: number; // e.g. 2.0 for Schulaufgabe, 1.0 for Ex/Mündlich
+  value: number;
+  weight: number;
   type: GradeType;
   date?: string;
   note?: string;
-  isPending?: boolean; // Für noch nicht benotete / offene Arbeiten "?"
-}
-
-export interface SubjectGradeSummary {
-  subject: string;
-  subjectInfo?: UserSubject;
-  grades: GradeEntry[];
-  average: number | null;
-  totalWeight: number;
-  trend?: "up" | "down" | "neutral";
+  isPending?: boolean;
 }
 
 export interface RegisteredSchool {
   id: string;
   name: string;
   city: string;
-  schoolType: string;
-  contactPerson: string;
-  email: string;
+  schoolType?: string;
+  contactPerson?: string;
+  email?: string;
+  ownerId: string;
   createdAt: string;
 }
 
@@ -122,13 +110,33 @@ export interface SchoolPlanTemplate {
   schoolName: string;
   schoolCity?: string;
   targetClass: string;
-  uploadedBy: string;
-  ownerId?: string;
-  ownerEmail?: string;
+  uploadedBy?: string;
+  ownerId: string;
   createdAt: string;
   description?: string;
   entriesCount: number;
   entries: TimetableEntry[];
 }
 
-export type DevicePlatform = "pc" | "apple" | "android";
+export interface TimetableIssue {
+  id: string;
+  type: "collision_class" | "collision_room" | "collision_teacher" | "duplicate" | "gap" | "heavy_day";
+  severity: "error" | "warning" | "info";
+  day: DayOfWeek;
+  period: number;
+  title: string;
+  description: string;
+  affectedEntryIds: string[];
+}
+
+export interface TimetableAnalysisResult {
+  score: number;
+  totalLessons: number;
+  issues: TimetableIssue[];
+  stats: {
+    daysWithLessons: number;
+    gapsCount: number;
+    collisionsCount: number;
+    heavyDaysCount: number;
+  };
+}

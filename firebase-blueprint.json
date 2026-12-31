@@ -2,62 +2,175 @@
   "entities": {
     "AuthUser": {
       "title": "AuthUser",
-      "description": "User profile data",
+      "description": "User profile stored under /users/{userId}. Role, planType, and banned fields are protected.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "email": { "type": "string" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
         "planType": { "type": "string", "enum": ["free", "premium"] },
         "role": { "type": "string", "enum": ["admin", "user"] },
         "banned": { "type": "boolean" },
-        "createdAt": { "type": "string" }
-      }
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "email", "planType", "role", "banned", "createdAt"]
     },
     "UserConfig": {
       "title": "UserConfig",
-      "description": "User specific configurations",
+      "description": "Per-user display and notification settings",
       "type": "object",
       "properties": {
         "planType": { "type": "string", "enum": ["free", "premium"] },
-        "primaryColor": { "type": "string" },
+        "organizationName": { "type": "string", "maxLength": 100 },
+        "customLogoUrl": { "type": "string", "maxLength": 500 },
+        "primaryColor": { "type": "string", "maxLength": 20, "pattern": "^#[0-9a-fA-F]{3,8}$" },
+        "showWatermark": { "type": "boolean" },
         "liveSyncIntervalSeconds": { "type": "number" },
-        "webhookUrl": { "type": "string" },
-        "notifyOnSubstitutions": { "type": "boolean" }
-      }
+        "webhookUrl": { "type": "string", "maxLength": 500 },
+        "notifyOnSubstitutions": { "type": "boolean" },
+        "gradeScale": { "type": "string", "enum": ["1-6", "0-15"] }
+      },
+      "required": ["planType"]
     },
     "TimetableEntry": {
       "title": "TimetableEntry",
-      "description": "A single entry in the timetable",
+      "description": "Single lesson slot in a user's timetable",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "day": { "type": "string" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "day": { "type": "string", "enum": ["Mo", "Di", "Mi", "Do", "Fr"] },
         "period": { "type": "number" },
-        "time": { "type": "string" },
-        "subject": { "type": "string" },
-        "teacher": { "type": "string" },
-        "room": { "type": "string" },
-        "targetClass": { "type": "string" },
-        "status": { "type": "string" },
-        "color": { "type": "string" },
-        "substituteTeacher": { "type": "string" },
-        "substituteRoom": { "type": "string" },
-        "note": { "type": "string" }
-      }
+        "time": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "teacher": { "type": "string", "maxLength": 120 },
+        "room": { "type": "string", "maxLength": 60 },
+        "targetClass": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["regular", "cancelled", "substituted", "room_changed", "exam"] },
+        "color": { "type": "string", "maxLength": 20 },
+        "substituteTeacher": { "type": "string", "maxLength": 120 },
+        "substituteRoom": { "type": "string", "maxLength": 60 },
+        "note": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["id", "day", "period", "time", "subject", "teacher", "room", "targetClass", "status"]
+    },
+    "UserSubject": {
+      "title": "UserSubject",
+      "description": "User-defined school subject metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "code": { "type": "string", "maxLength": 16 },
+        "color": { "type": "string", "maxLength": 20 },
+        "targetGrade": { "type": "number" },
+        "oralRatio": { "type": "number" },
+        "teacher": { "type": "string", "maxLength": 120 },
+        "room": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "name"]
+    },
+    "HomeworkItem": {
+      "title": "HomeworkItem",
+      "description": "Homework, exam, or task item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "targetClass": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "enum": ["homework", "exam", "short_test", "presentation", "project", "other"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "subject", "title", "dueDate", "priority", "completed", "createdAt"]
+    },
+    "GradeEntry": {
+      "title": "GradeEntry",
+      "description": "Single grade or pending assessment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "value": { "type": "number" },
+        "weight": { "type": "number" },
+        "type": { "type": "string", "enum": ["exam", "short_test", "oral", "presentation", "homework", "custom"] },
+        "date": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 500 },
+        "isPending": { "type": "boolean" }
+      },
+      "required": ["id", "subject", "title", "value", "weight", "type"]
+    },
+    "RegisteredSchool": {
+      "title": "RegisteredSchool",
+      "description": "Shared school entry in the school hub",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "schoolType": { "type": "string", "maxLength": 120 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "city", "ownerId", "createdAt"]
+    },
+    "SchoolPlanTemplate": {
+      "title": "SchoolPlanTemplate",
+      "description": "Shared timetable template created by a verified user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "schoolId": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "schoolCity": { "type": "string", "maxLength": 100 },
+        "targetClass": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "uploadedBy": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 500 },
+        "entriesCount": { "type": "number" }
+      },
+      "required": ["id", "title", "schoolName", "targetClass", "ownerId", "createdAt", "entriesCount"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/AuthUser" },
-      "description": "User profiles"
+      "description": "User profiles (owner or verified admin only)"
     },
-    "/users/{userId}/config/main": {
+    "/users/{userId}/config/{configId}": {
       "schema": { "$ref": "#/entities/UserConfig" },
-      "description": "User configuration"
+      "description": "User settings document (config/main)"
     },
     "/users/{userId}/timetable/{entryId}": {
       "schema": { "$ref": "#/entities/TimetableEntry" },
-      "description": "Timetable entries for a user"
+      "description": "User timetable lesson entries"
+    },
+    "/users/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/UserSubject" },
+      "description": "User school subjects"
+    },
+    "/users/{userId}/homework/{itemId}": {
+      "schema": { "$ref": "#/entities/HomeworkItem" },
+      "description": "User homework, exams, and tasks"
+    },
+    "/users/{userId}/grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/GradeEntry" },
+      "description": "User grade entries"
+    },
+    "/registered_schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/RegisteredSchool" },
+      "description": "Publicly readable directory of registered schools; editable by owner or admin"
+    },
+    "/school_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/SchoolPlanTemplate" },
+      "description": "Publicly readable timetable templates; editable by owner or admin"
     }
   }
 }

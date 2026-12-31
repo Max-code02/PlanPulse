@@ -1,61 +1,308 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
 
-    function isSignedIn() { 
-      return request.auth != null; 
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
     }
-    
-    function isOwner(userId) { 
-      return isSignedIn() && request.auth.uid == userId; 
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
-    
-    function isAdmin() { 
-      return isSignedIn() && (
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
         request.auth.token.email == 'max.kistner12@gmail.com' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Admin' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Owner'
-        ))
-      ); 
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
     }
 
-    // User document & Admin user management
-    match /users/{userId} {
-      allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin();
-      allow create: if isOwner(userId) || isAdmin();
-      allow update: if isOwner(userId) || isAdmin();
-      allow delete: if isAdmin();
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
 
-      // All user subcollections (timetable, homework, grades, subjects, config, substitutions)
-      match /{allSubcollections=**} {
-        allow read, write: if isOwner(userId) || isAdmin();
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optNum(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function optBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    // Validation blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['id', 'email', 'planType', 'role', 'banned', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'email', 'planType', 'role', 'banned', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.planType in ['free', 'premium'] &&
+        data.role in ['user', 'admin'] &&
+        data.banned is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidUserConfig(data) {
+      return data.keys().hasAll(['planType']) &&
+        data.keys().hasOnly([
+          'planType', 'organizationName', 'customLogoUrl', 'primaryColor',
+          'showWatermark', 'liveSyncIntervalSeconds', 'webhookUrl',
+          'notifyOnSubstitutions', 'gradeScale'
+        ]) &&
+        data.planType in ['free', 'premium'] &&
+        optStr(data, 'organizationName', 100) &&
+        optStr(data, 'customLogoUrl', 500) &&
+        optStr(data, 'primaryColor', 20) &&
+        optBool(data, 'showWatermark') &&
+        optNum(data, 'liveSyncIntervalSeconds', 0, 3600) &&
+        optStr(data, 'webhookUrl', 500) &&
+        optBool(data, 'notifyOnSubstitutions') &&
+        (!( 'gradeScale' in data ) || data.gradeScale in ['1-6', '0-15']);
+    }
+
+    function isValidTimetableEntry(data) {
+      return data.keys().hasAll(['id', 'day', 'period', 'time', 'subject', 'teacher', 'room', 'targetClass', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'day', 'period', 'time', 'subject', 'teacher', 'room',
+          'targetClass', 'status', 'color', 'substituteTeacher', 'substituteRoom', 'note'
+        ]) &&
+        isValidId(data.id) &&
+        data.day in ['Mo', 'Di', 'Mi', 'Do', 'Fr'] &&
+        data.period is number && data.period >= 1 && data.period <= 12 &&
+        data.time is string && data.time.size() <= 40 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+        data.teacher is string && data.teacher.size() <= 120 &&
+        data.room is string && data.room.size() <= 60 &&
+        data.targetClass is string && data.targetClass.size() <= 40 &&
+        data.status in ['regular', 'cancelled', 'substituted', 'room_changed', 'exam'] &&
+        optStr(data, 'color', 20) &&
+        optStr(data, 'substituteTeacher', 120) &&
+        optStr(data, 'substituteRoom', 60) &&
+        optStr(data, 'note', 400);
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['id', 'name']) &&
+        data.keys().hasOnly(['id', 'name', 'code', 'color', 'targetGrade', 'oralRatio', 'teacher', 'room']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        optStr(data, 'code', 16) &&
+        optStr(data, 'color', 20) &&
+        optNum(data, 'targetGrade', 0, 15) &&
+        optNum(data, 'oralRatio', 0, 100) &&
+        optStr(data, 'teacher', 120) &&
+        optStr(data, 'room', 60);
+    }
+
+    function isValidHomework(data) {
+      return data.keys().hasAll(['id', 'subject', 'title', 'dueDate', 'priority', 'completed', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'subject', 'title', 'description', 'dueDate',
+          'targetClass', 'category', 'priority', 'completed', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        optStr(data, 'description', 1000) &&
+        data.dueDate is string && data.dueDate.size() <= 40 &&
+        optStr(data, 'targetClass', 40) &&
+        (!( 'category' in data ) || data.category in ['homework', 'exam', 'short_test', 'presentation', 'project', 'other']) &&
+        data.priority in ['low', 'medium', 'high'] &&
+        data.completed is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidGrade(data) {
+      return data.keys().hasAll(['id', 'subject', 'title', 'value', 'weight', 'type']) &&
+        data.keys().hasOnly(['id', 'subject', 'title', 'value', 'weight', 'type', 'date', 'note', 'isPending']) &&
+        isValidId(data.id) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.value is number && data.value >= 0 && data.value <= 15 &&
+        data.weight is number && data.weight > 0 && data.weight <= 20 &&
+        data.type in ['exam', 'short_test', 'oral', 'presentation', 'homework', 'custom'] &&
+        optStr(data, 'date', 40) &&
+        optStr(data, 'note', 500) &&
+        optBool(data, 'isPending');
+    }
+
+    function isValidSchool(data) {
+      return data.keys().hasAll(['id', 'name', 'city', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'city', 'schoolType', 'contactPerson', 'email', 'ownerId', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+        optStr(data, 'schoolType', 120) &&
+        optStr(data, 'contactPerson', 120) &&
+        optStr(data, 'email', 200) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidTemplate(data) {
+      return data.keys().hasAll(['id', 'title', 'schoolName', 'targetClass', 'ownerId', 'createdAt', 'entriesCount', 'entries']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'schoolId', 'schoolName', 'schoolCity', 'targetClass',
+          'uploadedBy', 'ownerId', 'createdAt', 'description', 'entriesCount', 'entries'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        optStr(data, 'schoolId', 128) &&
+        data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 160 &&
+        optStr(data, 'schoolCity', 100) &&
+        data.targetClass is string && data.targetClass.size() >= 1 && data.targetClass.size() <= 40 &&
+        optStr(data, 'uploadedBy', 120) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        optStr(data, 'description', 500) &&
+        data.entriesCount is number && data.entriesCount >= 0 && data.entriesCount <= 120 &&
+        data.entries is list && data.entries.size() <= 120 &&
+        (data.entries.size() == 0 || data.entries[0] is map);
+    }
+
+    // User profile & PII isolation
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Prevent self-assigning admin role or banned=false override
+      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(userId) &&
+          isVerified() &&
+          incoming().id == request.auth.uid &&
+          incoming().email == request.auth.token.email &&
+          incoming().role == 'user' &&
+          incoming().planType == 'free' &&
+          incoming().banned == false
+        )
+      );
+
+      // Users cannot escalate role, banned, or planType; only admins can manage RBAC/account flags
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'planType', 'banned', 'email'])) ||
+        (
+          isOwner(userId) &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().role == existing().role &&
+          incoming().planType == existing().planType &&
+          incoming().banned == existing().banned &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email'])
+        )
+      );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Config subcollection
+      match /config/{configId} {
+        allow get: if isValidId(userId) && isValidId(configId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(configId) && isValidUserConfig(incoming()) && (
+          isAdmin() || (isOwner(userId) && incoming().planType == 'free')
+        );
+        allow update: if isValidId(userId) && isValidId(configId) && isValidUserConfig(incoming()) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().planType == existing().planType &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'organizationName', 'customLogoUrl', 'primaryColor',
+              'showWatermark', 'liveSyncIntervalSeconds', 'webhookUrl',
+              'notifyOnSubstitutions', 'gradeScale'
+            ])
+          )
+        );
+        allow delete: if isValidId(userId) && isValidId(configId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Timetable subcollection
+      match /timetable/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(entryId) && isValidTimetableEntry(incoming()) && incoming().id == entryId && (isOwner(userId) || isAdmin());
+        allow update: if isValidId(userId) && isValidId(entryId) && isValidTimetableEntry(incoming()) && incoming().id == existing().id && (isOwner(userId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'day', 'period', 'time', 'subject', 'teacher', 'room',
+            'targetClass', 'status', 'color', 'substituteTeacher', 'substituteRoom', 'note'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Subjects subcollection
+      match /subjects/{subjectId} {
+        allow get: if isValidId(userId) && isValidId(subjectId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(subjectId) && isValidSubject(incoming()) && incoming().id == subjectId && (isOwner(userId) || isAdmin());
+        allow update: if isValidId(userId) && isValidId(subjectId) && isValidSubject(incoming()) && incoming().id == existing().id && (isOwner(userId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'color', 'targetGrade', 'oralRatio', 'teacher', 'room']);
+        allow delete: if isValidId(userId) && isValidId(subjectId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Homework subcollection
+      match /homework/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(itemId) && isValidHomework(incoming()) && incoming().id == itemId && (isOwner(userId) || isAdmin());
+        allow update: if isValidId(userId) && isValidId(itemId) && isValidHomework(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && (isOwner(userId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'title', 'description', 'dueDate', 'targetClass', 'category', 'priority', 'completed']);
+        allow delete: if isValidId(userId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Grades subcollection
+      match /grades/{gradeId} {
+        allow get: if isValidId(userId) && isValidId(gradeId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(gradeId) && isValidGrade(incoming()) && incoming().id == gradeId && (isOwner(userId) || isAdmin());
+        allow update: if isValidId(userId) && isValidId(gradeId) && isValidGrade(incoming()) && incoming().id == existing().id && (isOwner(userId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'title', 'value', 'weight', 'type', 'date', 'note', 'isPending']);
+        allow delete: if isValidId(userId) && isValidId(gradeId) && (isOwner(userId) || isAdmin());
       }
     }
 
-    // School Templates Hub
-    match /school_templates/{templateId} {
-      allow read: if true;
-      allow create, update, delete: if isSignedIn();
-    }
-
-    // Registered Schools
+    // Shared school directory (public read, owner-scoped write)
     match /registered_schools/{schoolId} {
-      allow read: if true;
-      allow create, update, delete: if isSignedIn();
+      allow get: if isValidId(schoolId);
+      allow list: if true;
+      allow create: if isValidId(schoolId) && isVerified() && isValidSchool(incoming()) && incoming().id == schoolId && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(schoolId) && isValidSchool(incoming()) && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        (isAdmin() || (isVerified() && existing().ownerId == request.auth.uid)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'schoolType', 'contactPerson', 'email']);
+      allow delete: if isValidId(schoolId) && (isAdmin() || (isVerified() && existing().ownerId == request.auth.uid));
     }
 
-    // Schools alias
-    match /schools/{schoolId} {
-      allow read: if true;
-      allow create, update, delete: if isSignedIn();
+    // Shared timetable templates (public read, owner-scoped write)
+    match /school_templates/{templateId} {
+      allow get: if isValidId(templateId);
+      allow list: if true;
+      allow create: if isValidId(templateId) && isVerified() && isValidTemplate(incoming()) && incoming().id == templateId && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(templateId) && isValidTemplate(incoming()) && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        (isAdmin() || (isVerified() && existing().ownerId == request.auth.uid)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'schoolId', 'schoolName', 'schoolCity', 'targetClass',
+          'uploadedBy', 'description', 'entriesCount', 'entries'
+        ]);
+      allow delete: if isValidId(templateId) && (isAdmin() || (isVerified() && existing().ownerId == request.auth.uid));
     }
   }
 }
-

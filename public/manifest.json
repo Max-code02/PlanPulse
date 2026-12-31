@@ -1,15 +1,15 @@
 {
   "name": "PlanPulse – Stundenplan & Notenrechner",
   "short_name": "PlanPulse",
-  "description": "Die All-in-One App für Schüler: Stundenplan-Scan per KI, Notenrechner für die Oberstufe und Vertretungsplan.",
+  "description": "Digitaler Stundenplan, Hausaufgabenplaner, Notenrechner (Sek I & Oberstufe), KI-Scan und ÖPNV-Abfahrten.",
   "start_url": "/",
   "id": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#020617",
+  "background_color": "#f8fafc",
+  "theme_color": "#1d4ed8",
   "orientation": "portrait-primary",
-  "categories": ["education", "productivity", "utilities"],
-  "lang": "de",
+  "categories": ["education", "productivity"],
+  "lang": "de-DE",
   "dir": "ltr",
   "icons": [
     {

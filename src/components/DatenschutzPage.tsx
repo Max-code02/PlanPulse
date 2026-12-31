@@ -1,222 +1,162 @@
 import React from "react";
-import { ArrowLeft, ShieldCheck, Lock, Database, Server, Sparkles, Scale, Printer, ExternalLink, Mail } from "lucide-react";
+import { ArrowLeft, Mail, Printer, Scale } from "lucide-react";
 
 interface DatenschutzPageProps {
   onNavigateBack: () => void;
   onNavigateImpressum: () => void;
 }
 
+const CONTACT_EMAIL = "blockcom130@gmail.com";
+
 export const DatenschutzPage: React.FC<DatenschutzPageProps> = ({
   onNavigateBack,
   onNavigateImpressum,
 }) => {
-  // Retrieve saved address if customized
-  const [responsibleName] = React.useState(() => {
-    try {
-      const saved = localStorage.getItem("planpulse_legal_address");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.name) return parsed.name;
-      }
-    } catch {
-      // ignore
-    }
-    return "[Vor- und Nachname des Betreibers]";
-  });
   return (
-    <div id="datenschutz-page" className="w-full max-w-4xl mx-auto py-4 px-2 sm:px-4">
-      {/* Top Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-6 mb-6 border-b border-slate-800">
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
-          id="datenschutz-back-top-btn"
           onClick={onNavigateBack}
-          className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-800 transition-colors text-sm font-semibold shadow-sm"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
         >
-          <ArrowLeft className="w-4 h-4 text-blue-400" />
-          <span>← Zurück zur App</span>
+          <ArrowLeft className="w-4 h-4" />
+          <span>Zurück</span>
         </button>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center gap-2">
           <button
             onClick={() => window.print()}
-            className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 text-xs flex items-center space-x-1.5 transition-colors"
-            title="Seite drucken"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
           >
-            <Printer className="w-4 h-4" />
-            <span className="hidden sm:inline">Drucken</span>
+            <Printer className="w-3.5 h-3.5" />
+            <span>Drucken</span>
           </button>
-
           <button
-            id="datenschutz-to-impressum-btn"
             onClick={onNavigateImpressum}
-            className="flex items-center space-x-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-blue-400 border border-slate-800 transition-colors text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
           >
-            <Scale className="w-4 h-4 text-blue-400" />
-            <span>Zum Impressum →</span>
+            <Scale className="w-3.5 h-3.5" />
+            <span>Impressum</span>
           </button>
         </div>
       </div>
 
-      {/* Main Content Box */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 sm:p-10 shadow-xl space-y-8 text-slate-300">
-        
-        {/* Header */}
-        <div className="space-y-2 border-b border-slate-800 pb-5">
-          <div className="inline-flex items-center space-x-2 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-3 py-1 rounded-full text-xs font-semibold">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Datenschutz-Grundverordnung (DSGVO / GDPR)</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+      <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-10 space-y-8 text-slate-700 dark:text-slate-300">
+        <header className="space-y-1.5 pb-6 border-b border-slate-200 dark:border-slate-800">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Datenschutz-Grundverordnung (DSGVO)
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Datenschutzerklärung
           </h1>
-          <p className="text-xs text-slate-400">
-            Informationen über die Erhebung und Verarbeitung personenbezogener Daten in <strong>PlanPulse</strong>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Verarbeitung personenbezogener Daten bei der Nutzung von PlanPulse
           </p>
-        </div>
+        </header>
 
-        {/* 1. Datenschutz auf einen Blick */}
-        <section className="space-y-3">
-          <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-            <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <span>1. Datenschutz auf einen Blick</span>
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            1. Verantwortliche Stelle
           </h2>
-          <p className="text-sm leading-relaxed text-slate-300">
-            Die folgenden Hinweise geben einen einfachen Überblick darüber, was mit Ihren personenbezogenen Daten passiert, wenn Sie unsere Website <strong>PlanPulse</strong> (https://planpulse.mypi.co) besuchen. Personenbezogene Daten sind alle Daten, mit denen Sie persönlich identifiziert werden können.
+          <p className="text-sm leading-relaxed">
+            PlanPulse · https://plan-pulse-five.vercel.app
           </p>
-        </section>
-
-        {/* 2. Verantwortliche Stelle */}
-        <section className="space-y-3">
-          <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-            <Lock className="w-5 h-5 text-blue-400" />
-            <span>2. Verantwortliche Stelle</span>
-          </h2>
-          <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-2 text-sm">
-            <p className="font-bold text-white">PlanPulse</p>
-            <p>Verantwortlicher: {responsibleName}</p>
-            <p className="flex items-center space-x-2">
-              <Mail className="w-4 h-4 text-blue-400 shrink-0" />
-              <span className="text-slate-400">E-Mail:</span>
-              <a href="mailto:blockcom130@gmail.com" className="text-blue-400 hover:underline font-medium">
-                blockcom130@gmail.com
-              </a>
-            </p>
-          </div>
-        </section>
-
-        {/* 3. Datenerfassung in PlanPulse */}
-        <section className="space-y-4 border-t border-slate-800/80 pt-6">
-          <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-            <Database className="w-5 h-5 text-blue-400" />
-            <span>3. Datenerfassung in dieser App</span>
-          </h2>
-          
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
-            <div className="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-1.5">
-              <h3 className="font-semibold text-white text-sm">Stundenplan &amp; Vertretungen</h3>
-              <p className="text-slate-400 text-xs">
-                Die von Ihnen eingegebenen Fächer, Räume und Notizen werden zur Anzeige und Organisation Ihres Stundenplans verarbeitet.
-              </p>
-            </div>
-
-            <div className="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-1.5">
-              <h3 className="font-semibold text-white text-sm">Hausaufgaben &amp; Noten</h3>
-              <p className="text-slate-400 text-xs">
-                Aufgaben, Fälligkeiten und Notenwerte werden zur Berechnung von Durchschnitten und Fristenanzeigen verarbeitet.
-              </p>
-            </div>
-
-            <div className="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-1.5">
-              <h3 className="font-semibold text-white text-sm">Benutzerkonto (Optional)</h3>
-              <p className="text-slate-400 text-xs">
-                Bei freiwilliger Registrierung wird Ihre E-Mail-Adresse zur geräteübergreifenden Synchronisation gespeichert.
-              </p>
-            </div>
-
-            <div className="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-1.5">
-              <h3 className="font-semibold text-white text-sm">Lokaler Speicher (LocalStorage)</h3>
-              <p className="text-slate-400 text-xs">
-                Ansichtseinstellungen und Klassenfilter werden direkt auf Ihrem Endgerät im Browser gespeichert.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Firebase Cloud Speicherung */}
-        <section className="space-y-3 border-t border-slate-800/80 pt-6">
-          <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-            <Server className="w-5 h-5 text-blue-400" />
-            <span>4. Hosting &amp; Cloud-Datenbank (Google Firebase)</span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Für die Speicherung von Stundenplandaten und Nutzerauthentifizierung nutzen wir Google Firebase (Google Ireland Limited, Dublin, Irland). Die Datenübertragung erfolgt verschlüsselt. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Vertragserfüllung bzw. Bereitstellung der App-Dienste).
-          </p>
-        </section>
-
-        {/* 5. Google Gemini KI */}
-        <section className="space-y-3 border-t border-slate-800/80 pt-6">
-          <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-            <Sparkles className="w-5 h-5 text-purple-400" />
-            <span>5. KI-Funktionen (Google Gemini API)</span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Wenn Sie die optionale KI-Funktion zum Scannen von Stundenplänen nutzen, werden Bild- oder Textausschnitte zur einmaligen Strukturierung an die Google Gemini API übertragen. Die Daten werden ausschließlich für Ihre Anfrage verwendet.
-          </p>
-        </section>
-
-        {/* 6. Ihre Rechte nach der DSGVO */}
-        <section className="space-y-3 border-t border-slate-800/80 pt-6">
-          <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-            <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <span>6. Ihre Rechte (Auskunft, Löschung &amp; Widerruf)</span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-300">
-            Sie haben nach der DSGVO jederzeit das Recht:
-          </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-slate-300">
-            <li>Auskunft über Ihre bei uns gespeicherten personenbezogenen Daten zu erhalten (Art. 15 DSGVO).</li>
-            <li>Die Berichtigung unrichtiger Daten zu verlangen (Art. 16 DSGVO).</li>
-            <li>Die unverzügliche Löschung Ihrer Daten zu verlangen (Art. 17 DSGVO).</li>
-            <li>Eine erteilte Einwilligung jederzeit zu widerrufen (Art. 7 Abs. 3 DSGVO).</li>
-            <li>Sich bei einer Datenschutz-Aufsichtsbehörde zu beschweren (Art. 77 DSGVO).</li>
-          </ul>
-          <p className="text-xs text-slate-400 pt-2">
-            Kontaktieren Sie uns dazu einfach per E-Mail an:{" "}
-            <a href="mailto:blockcom130@gmail.com" className="text-blue-400 hover:underline">
-              blockcom130@gmail.com
+          <p className="inline-flex items-center gap-2 text-sm">
+            <Mail className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="text-blue-700 dark:text-blue-400 hover:underline font-medium"
+            >
+              {CONTACT_EMAIL}
             </a>
           </p>
         </section>
 
-        {/* 7. SSL-Verschlüsselung */}
-        <section className="space-y-2 border-t border-slate-800/80 pt-6">
-          <h2 className="text-base font-bold text-white flex items-center space-x-2">
-            <Lock className="w-4 h-4 text-emerald-400" />
-            <span>7. SSL- bzw. TLS-Verschlüsselung</span>
+        <section className="space-y-2 pt-6 border-t border-slate-100 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            2. Lokale Nutzung &amp; Browser-Speicher
           </h2>
-          <p className="text-xs sm:text-sm text-slate-300">
-            Diese Seite nutzt aus Sicherheitsgründen und zum Schutz der Übertragung eine moderne SSL- bzw. TLS-Verschlüsselung mit HTTPS.
+          <p className="text-sm leading-relaxed">
+            PlanPulse kann ohne Anmeldung genutzt werden. Stundenpläne, Hausaufgaben, Noten,
+            Klassenfilter und das gewählte Farbschema werden im lokalen Speicher deines Browsers
+            (localStorage) gesichert. Diese Daten verlassen dein Gerät nicht, solange du dich nicht
+            anmeldest oder freiwillig den KI-Scan bzw. den Schul-Hub nutzt.
           </p>
         </section>
 
-        {/* Stand */}
-        <div className="pt-4 border-t border-slate-800 text-xs text-slate-500">
-          Stand: August 2026
-        </div>
+        <section className="space-y-2 pt-6 border-t border-slate-100 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            3. Anmeldung &amp; Cloud-Synchronisation (Google Firebase)
+          </h2>
+          <p className="text-sm leading-relaxed">
+            Bei freiwilliger Anmeldung über Google nutzen wir Firebase Authentication und Cloud
+            Firestore (Google Ireland Limited, Dublin, Irland). Dabei werden deine verifizierte
+            E-Mail-Adresse, eine eindeutige Nutzer-ID sowie deine gespeicherten Schuldaten
+            verschlüsselt übertragen und gespeichert. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b
+            DSGVO.
+          </p>
+        </section>
 
-      </div>
+        <section className="space-y-2 pt-6 border-t border-slate-100 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            4. KI-Stundenplan-Scan (Google Gemini API)
+          </h2>
+          <p className="text-sm leading-relaxed">
+            Wenn du den KI-Scan oder die Planungsfragen aktiv nutzt, werden die übermittelten Text-
+            oder Bildausschnitte serverseitig an die Google Gemini API zur einmaligen Strukturierung
+            gesendet. Eine Speicherung von Inhalten im KI-Verlauf erfolgt nicht. Alternativ steht
+            für Texteingaben ein lokaler Offline-Parser zur Verfügung.
+          </p>
+        </section>
 
-      {/* Bottom Back Bar */}
-      <div className="flex justify-center pt-8 pb-12">
-        <button
-          id="datenschutz-back-bottom-btn"
-          onClick={onNavigateBack}
-          className="flex items-center space-x-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-lg shadow-blue-600/30 transition-all"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Zurück zur Stundenplan-App</span>
-        </button>
-      </div>
+        <section className="space-y-2 pt-6 border-t border-slate-100 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            5. ÖPNV-Verbindungssuche (DB Vendo &amp; Transitous)
+          </h2>
+          <p className="text-sm leading-relaxed">
+            Bei Nutzung der Schulweg-Abfrage werden die eingegebenen Haltestellen über unseren
+            Server an öffentliche Fahrplandienste (Deutsche Bahn Vendo / db-stations sowie als
+            Ausweichdienst Transitous) übermittelt, um aktuelle Verbindungen anzuzeigen. Es erfolgt
+            keine dauerhafte Speicherung deiner Suchanfragen.
+          </p>
+        </section>
+
+        <section className="space-y-2 pt-6 border-t border-slate-100 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            6. Deine Rechte nach der DSGVO
+          </h2>
+          <ul className="list-disc pl-5 space-y-1 text-sm leading-relaxed">
+            <li>Auskunft über gespeicherte personenbezogene Daten (Art. 15 DSGVO)</li>
+            <li>Berichtigung unrichtiger Daten (Art. 16 DSGVO)</li>
+            <li>Löschung deiner Daten (Art. 17 DSGVO)</li>
+            <li>Einschränkung der Verarbeitung &amp; Datenübertragbarkeit (Art. 18, 20 DSGVO)</li>
+            <li>Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO)</li>
+          </ul>
+          <p className="text-sm pt-2">
+            Anfragen bitte per E-Mail an{" "}
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="text-blue-700 dark:text-blue-400 hover:underline font-medium"
+            >
+              {CONTACT_EMAIL}
+            </a>
+            .
+          </p>
+        </section>
+
+        <section className="space-y-2 pt-6 border-t border-slate-100 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            7. Transportverschlüsselung
+          </h2>
+          <p className="text-sm leading-relaxed">
+            Alle Verbindungen zu PlanPulse erfolgen verschlüsselt über HTTPS (TLS).
+          </p>
+        </section>
+
+        <p className="text-xs text-slate-500 dark:text-slate-400 pt-4 border-t border-slate-100 dark:border-slate-800">
+          Stand: Dezember 2026
+        </p>
+      </article>
     </div>
   );
 };

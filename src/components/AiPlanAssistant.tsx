@@ -1,658 +1,369 @@
-import React, { useState, useRef } from "react";
-import { 
-  Sparkles, 
-  FileText, 
-  CheckCircle2, 
-  Bot, 
-  Send, 
-  Copy, 
-  Camera,
-  Image as ImageIcon,
-  UploadCloud,
-  X,
-  RefreshCw,
-  Crown,
-  Lock,
-  Check,
-  Palette,
-  ShieldCheck,
-  Zap,
-  Cpu,
-  Layers,
-  CheckCircle,
-  AlertTriangle,
-  Flame,
-  ArrowRight
-} from "lucide-react";
-import confetti from "canvas-confetti";
-import { safeFetchJson } from "../lib/api";
+import React, { useRef, useState } from "react";
+import { ImagePlus, Send, Sparkles, Upload } from "lucide-react";
+import { apiRequest } from "../lib/api";
+import { createSafeId, getSubjectColor } from "../lib/constants";
+import type { TimetableEntry, UserSubject } from "../types";
 
 interface AiPlanAssistantProps {
-  isPremium?: boolean;
-  onPlanParsed: (parsedData?: any) => void;
-  onUpgradeClick?: () => void;
-  targetClassDefault?: string;
+  timetable: TimetableEntry[];
+  onImportLessons: (lessons: TimetableEntry[]) => Promise<void>;
+  onImportSubjects: (subjects: UserSubject[]) => Promise<void>;
+  onDoneNavigate: () => void;
 }
 
-type AiEngineChoice = "auto" | "gemini" | "claude" | "llama" | "local";
-
-interface CascadeStepLog {
-  engine: string;
-  model: string;
-  status: "attempting" | "success" | "503_overloaded" | "failed";
-  latencyMs?: number;
-  detail?: string;
+interface ParsedResult {
+  detectedType: "subject_list" | "timetable" | "substitution";
+  summary: string;
+  extractedSubjects: Array<{ name: string; teacher: string; room: string }>;
+  timetableEntries: Array<Omit<TimetableEntry, "id">>;
+  engineUsed: string;
+  modelUsed: string;
 }
 
 export const AiPlanAssistant: React.FC<AiPlanAssistantProps> = ({
-  onPlanParsed,
-  targetClassDefault = "10A",
+  timetable,
+  onImportLessons,
+  onImportSubjects,
+  onDoneNavigate,
 }) => {
-  const [activeInputTab, setActiveInputTab] = useState<"image" | "text">("image");
-  const [selectedEngine, setSelectedEngine] = useState<AiEngineChoice>("auto");
+  const [mode, setMode] = useState<"scan" | "chat">("scan");
+  const [targetClass, setTargetClass] = useState("10A");
+  const [rawText, setRawText] = useState("");
+  const [imageBase64, setImageBase64] = useState<string | null>(null);
+  const [imageName, setImageName] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ParsedResult | null>(null);
 
-  // Image Upload State
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [imageMimeType, setImageMimeType] = useState<string>("image/jpeg");
-  const [imageFileName, setImageFileName] = useState<string>("");
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Text Parser State
-  const [rawText, setRawText] = useState(
-    `Vertretungsplan Gymnasium Heute (Dienstag):
-- 10A: 3. Stunde Deutsch bei Fr. Sommer entfällt wegen Fortbildung.
-- 10A: 4. Stunde Englisch Hr. Miller findet in Raum R204 statt (Raumwechsel).
-- 11B: 2. Stunde Chemie Dr. Walter wird vertreten durch Fr. Lindner in Bio-1.
-- Q12: 5. und 6. Stunde Mathe Klausur bei Hr. Becker in der Aula.`
-  );
-  const [targetClass, setTargetClass] = useState(targetClassDefault || "10A");
-  const [targetMode, setTargetMode] = useState("Schul-Vertretungsplan");
-  const [isParsing, setIsParsing] = useState(false);
-  const [parseResult, setParseResult] = useState<any>(null);
-  const [parseEngineInfo, setParseEngineInfo] = useState<{ engine: string; model: string; fallback: boolean; cascadeLog?: CascadeStepLog[] } | null>(null);
-  const [parseError, setParseError] = useState<string | null>(null);
-
-  // Assistant Chat State
-  const [chatQuery, setChatQuery] = useState("");
-  const [isAsking, setIsAsking] = useState(false);
-  const [chatAnswer, setChatAnswer] = useState<string | null>(null);
-  const [chatEngineInfo, setChatEngineInfo] = useState<{ engine: string; model: string; fallback: boolean; cascadeLog?: CascadeStepLog[] } | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const getHeaders = () => {
-    const token = localStorage.getItem("planpulse_auth_token");
-    const userStr = localStorage.getItem("planpulse_current_user");
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    if (userStr) {
-      try {
-        const u = JSON.parse(userStr);
-        if (u?.email) headers["x-user-email"] = u.email;
-      } catch {}
-    }
-    return headers;
-  };
+  const [question, setQuestion] = useState("");
+  const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; text: string }>>([]);
+  const [asking, setAsking] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    setImageFileName(file.name);
-    setImageMimeType(file.type || "image/jpeg");
-
+    if (file.size > 6 * 1024 * 1024) {
+      setError("Bitte ein Bild unter 6 MB wählen.");
+      return;
+    }
     const reader = new FileReader();
-    reader.onload = (event) => {
-      setSelectedImage(event.target?.result as string);
-      setParseError(null);
+    reader.onload = () => {
+      setImageBase64(String(reader.result || ""));
+      setImageName(file.name);
+      setError(null);
     };
     reader.readAsDataURL(file);
   };
 
-  const handleClearImage = () => {
-    setSelectedImage(null);
-    setImageFileName("");
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  };
-
-  const handleParse = async () => {
-    if (activeInputTab === "image" && !selectedImage) {
-      setParseError("Bitte wähle zuerst ein Foto oder einen Screenshot deines Stundenplans aus.");
-      return;
-    }
-    if (activeInputTab === "text" && !rawText.trim()) {
-      setParseError("Bitte trage Text aus deinem Stunden- oder Vertretungsplan ein.");
-      return;
-    }
-
-    setIsParsing(true);
-    setParseError(null);
-    setParseResult(null);
-    setParseEngineInfo(null);
-
-    try {
-      const payload: any = {
-        targetMode,
+  const runParse = async (parserMode: "gemini" | "offline") => {
+    setError(null);
+    setLoading(true);
+    const res = await apiRequest<ParsedResult>("/api/gemini/parse-plan", {
+      method: "POST",
+      body: JSON.stringify({
+        rawText,
+        imageBase64: parserMode === "gemini" ? imageBase64 : undefined,
         targetClass: targetClass.trim() || "10A",
-        preferredEngine: selectedEngine,
-      };
-
-      if (activeInputTab === "image" && selectedImage) {
-        payload.imageBase64 = selectedImage;
-        payload.imageMimeType = imageMimeType;
-      } else {
-        payload.rawText = rawText;
-      }
-
-      const res = await safeFetchJson<{
-        success: boolean;
-        result: any;
-        subjects?: any[];
-        timetableEntries?: any[];
-        engineUsed?: string;
-        modelUsed?: string;
-        fallbackUsed?: boolean;
-        cascadeLog?: CascadeStepLog[];
-        error?: string;
-      }>("/api/gemini/parse-plan", {
-        method: "POST",
-        headers: getHeaders(),
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok && res.data?.success) {
-        setParseResult(res.data.result);
-        setParseEngineInfo({
-          engine: res.data.engineUsed || "Google Gemini",
-          model: res.data.modelUsed || "gemini-3.7-flash",
-          fallback: !!res.data.fallbackUsed,
-          cascadeLog: res.data.cascadeLog,
-        });
-        onPlanParsed({
-          ...res.data.result,
-          allSubjects: res.data.subjects,
-          allTimetableEntries: res.data.timetableEntries,
-        });
-        confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
-      } else {
-        setParseError(res.error || res.data?.error || "Fehler beim KI-Import. Bitte erneut versuchen.");
-      }
-    } catch (err: any) {
-      setParseError(err.message || "Netzwerkfehler beim Ansprechen der KI.");
-    } finally {
-      setIsParsing(false);
+        mode: parserMode,
+      }),
+    });
+    setLoading(false);
+    if (!res.ok || !res.data) {
+      setError(res.error || "Analyse fehlgeschlagen.");
+      return;
     }
+    setResult(res.data);
   };
 
-  const handleAskAssistant = async (promptText?: string) => {
-    const q = promptText || chatQuery;
-    if (!q.trim()) return;
-    setIsAsking(true);
-    setChatAnswer(null);
-    setChatEngineInfo(null);
-
-    try {
-      const res = await safeFetchJson<{
-        success: boolean;
-        answer?: string;
-        engineUsed?: string;
-        modelUsed?: string;
-        fallbackUsed?: boolean;
-        cascadeLog?: CascadeStepLog[];
-        error?: string;
-      }>("/api/gemini/assistant", {
-        method: "POST",
-        headers: getHeaders(),
-        body: JSON.stringify({ query: q, mode: targetMode, preferredEngine: selectedEngine }),
-      });
-
-      if (res.ok && res.data?.success && res.data.answer) {
-        setChatAnswer(res.data.answer);
-        setChatEngineInfo({
-          engine: res.data.engineUsed || "Google Gemini",
-          model: res.data.modelUsed || "gemini-3.7-flash",
-          fallback: !!res.data.fallbackUsed,
-          cascadeLog: res.data.cascadeLog,
-        });
-      } else {
-        setChatAnswer(res.error || res.data?.error || "Entschuldigung, der KI-Dienst ist gerade überlastet. Bitte versuche es gleich erneut.");
-      }
-    } catch (err) {
-      setChatAnswer("Verbindungsfehler zur KI-Engine.");
-    } finally {
-      setIsAsking(false);
+  const handleImport = async () => {
+    if (!result) return;
+    if (result.timetableEntries.length > 0) {
+      const mapped: TimetableEntry[] = result.timetableEntries.map((e) => ({
+        ...e,
+        id: createSafeId("tt"),
+        targetClass: targetClass.trim() || e.targetClass || "10A",
+        color: e.color || getSubjectColor(e.subject),
+      }));
+      await onImportLessons(mapped);
     }
+    if (result.extractedSubjects.length > 0) {
+      const mapped: UserSubject[] = result.extractedSubjects.map((s) => ({
+        id: createSafeId("sub"),
+        name: s.name,
+        teacher: s.teacher && s.teacher !== "—" ? s.teacher : undefined,
+        room: s.room || undefined,
+        color: getSubjectColor(s.name),
+      }));
+      await onImportSubjects(mapped);
+    }
+    setResult(null);
+    onDoneNavigate();
   };
 
-  const handleCopy = () => {
-    if (!chatAnswer) return;
-    navigator.clipboard.writeText(chatAnswer);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleAsk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = question.trim();
+    if (!q) return;
+    setMessages((prev) => [...prev, { role: "user", text: q }]);
+    setQuestion("");
+    setAsking(true);
+    setError(null);
+    const contextLines = timetable
+      .slice(0, 60)
+      .map((t) => `${t.day} ${t.period}. Std. (${t.time}): ${t.subject}, ${t.teacher}, Raum ${t.room}`)
+      .join("\n");
+    const res = await apiRequest<{ reply: string }>("/api/gemini/assistant", {
+      method: "POST",
+      body: JSON.stringify({ question: q, timetableContext: contextLines }),
+    });
+    setAsking(false);
+    if (!res.ok || !res.data?.reply) {
+      setError(res.error || "Assistent derzeit nicht erreichbar.");
+      return;
+    }
+    setMessages((prev) => [...prev, { role: "assistant", text: res.data!.reply }]);
   };
 
   return (
-    <div className="space-y-6">
-      
-      {/* Overview Card with Pro Status & Multi-Model Engine Selector */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-purple-600 flex items-center justify-center shadow-lg text-white">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="text-lg font-bold text-white tracking-tight">
-                  Multi-KI Smart-Parser & Ausfallsicherer Assistent
-                </h2>
-                <span className="bg-gradient-to-r from-emerald-500/20 to-blue-500/20 text-emerald-300 border border-emerald-500/30 font-extrabold text-[10px] px-2.5 py-0.5 rounded-full flex items-center space-x-1 shadow-sm">
-                  <Sparkles className="w-3 h-3 text-emerald-400" />
-                  <span>VOLLVERSION FREIGESCHALTET</span>
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Ausgestattet mit automatischer Fallback-Kaskade: Wenn Gemini (503) überlastet ist, übernehmen sofort Anthropic Claude 3.5, Meta Llama 3.3 oder der lokale Algorithmus.
-              </p>
-            </div>
-          </div>
+    <div className="space-y-6 max-w-4xl">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            KI-Scan &amp; Planungsassistent
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Scanne Fotos oder Texte deines Stundenplans direkt in dein Raster.
+          </p>
         </div>
 
-        {/* AI Engine & Fallback Selector */}
-        <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center space-x-2 text-slate-300">
-            <Cpu className="w-4 h-4 text-amber-400" />
-            <span className="font-semibold">Aktive KI-Engine:</span>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              onClick={() => setSelectedEngine("auto")}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center space-x-1.5 ${
-                selectedEngine === "auto"
-                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
-              }`}
-            >
-              <Zap className="w-3 h-3 text-amber-400" />
-              <span>⚡ Auto-Kaskade (Gemini ➔ Claude ➔ Llama ➔ Offline)</span>
-            </button>
-
-            <button
-              onClick={() => setSelectedEngine("gemini")}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center space-x-1.5 ${
-                selectedEngine === "gemini"
-                  ? "bg-blue-500/20 text-blue-300 border border-blue-500/40 shadow-sm"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-blue-400"></span>
-              <span>Google Gemini 3.7</span>
-            </button>
-
-            <button
-              onClick={() => setSelectedEngine("claude")}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center space-x-1.5 ${
-                selectedEngine === "claude"
-                  ? "bg-orange-500/20 text-orange-300 border border-orange-500/40 shadow-sm"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-orange-400"></span>
-              <span>Claude 3.5 Fallback</span>
-            </button>
-
-            <button
-              onClick={() => setSelectedEngine("llama")}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center space-x-1.5 ${
-                selectedEngine === "llama"
-                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <span>Meta Llama 3.3 (Open-Source)</span>
-            </button>
-
-            <button
-              onClick={() => setSelectedEngine("local")}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center space-x-1.5 ${
-                selectedEngine === "local"
-                  ? "bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
-              }`}
-            >
-              <ShieldCheck className="w-3 h-3 text-purple-400" />
-              <span>Lokaler Offline-Core</span>
-            </button>
-          </div>
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-fit">
+          <button
+            onClick={() => setMode("scan")}
+            className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+              mode === "scan"
+                ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs"
+                : "text-slate-600 dark:text-slate-400"
+            }`}
+          >
+            Plan scannen
+          </button>
+          <button
+            onClick={() => setMode("chat")}
+            className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+              mode === "chat"
+                ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs"
+                : "text-slate-600 dark:text-slate-400"
+            }`}
+          >
+            Fragen stellen
+          </button>
         </div>
       </div>
 
-      {/* 2 Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Left Column: Smart Notice & Photo Parser */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
-          
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-amber-400" />
-              <h3 className="text-sm font-bold text-white">Stundenplan oder Lehrkräfte-Liste importieren</h3>
-            </div>
-            <div className="flex items-center space-x-2">
-              <label className="text-[11px] text-slate-400 font-medium">Zielklasse:</label>
-              <input
-                type="text"
-                value={targetClass}
-                onChange={(e) => setTargetClass(e.target.value)}
-                placeholder="9b"
-                className="w-16 bg-slate-950 border border-slate-800 rounded px-2 py-0.5 text-xs text-white focus:outline-none focus:border-amber-500"
-              />
-            </div>
-          </div>
+      {error && (
+        <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+          {error}
+        </div>
+      )}
 
-          {/* Tab Selector: Photo vs. Text */}
-          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
-            <button
-              onClick={() => setActiveInputTab("image")}
-              className={`flex-1 py-1.5 rounded-lg font-semibold flex items-center justify-center space-x-2 transition-all ${
-                activeInputTab === "image"
-                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Camera className="w-4 h-4" />
-              <span>Foto / Bild hochladen</span>
-            </button>
-            <button
-              onClick={() => setActiveInputTab("text")}
-              className={`flex-1 py-1.5 rounded-lg font-semibold flex items-center justify-center space-x-2 transition-all ${
-                activeInputTab === "text"
-                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              <span>Text / Liste einfügen</span>
-            </button>
-          </div>
+      {mode === "scan" ? (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                Ziel-Klasse
+                <input
+                  type="text"
+                  value={targetClass}
+                  onChange={(e) => setTargetClass(e.target.value)}
+                  maxLength={40}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                />
+              </label>
 
-          {/* Image Input Tab */}
-          {activeInputTab === "image" ? (
-            <div className="space-y-3">
-              <input
-                type="file"
-                ref={fileInputRef}
-                accept="image/*"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-
-              {!selectedImage ? (
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-slate-700 hover:border-amber-500/60 bg-slate-950/60 hover:bg-slate-950 rounded-2xl p-6 text-center cursor-pointer transition-all space-y-2 group"
+              <div className="sm:col-span-2 flex items-end">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer"
                 >
-                  <div className="w-12 h-12 rounded-xl bg-amber-500/10 group-hover:bg-amber-500/20 border border-amber-500/20 flex items-center justify-center mx-auto text-amber-400 transition-colors">
-                    <UploadCloud className="w-6 h-6" />
-                  </div>
-                  <div className="text-xs font-bold text-white group-hover:text-amber-300">
-                    Stundenplan-Foto oder Lehrerliste auswählen
-                  </div>
-                  <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                    Klicke hier oder ziehe eine Bilddatei hinein. Wochenplan, Lehrerliste (z.B. "Lehrkräfte von..."), Aushang oder Screenshot wird per KI automatisch erkannt und den Fächern zugeordnet!
-                  </p>
-                </div>
-              ) : (
-                <div className="relative bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs pb-1 border-b border-slate-800">
-                    <span className="font-semibold text-slate-300 flex items-center space-x-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="truncate max-w-[200px]">{imageFileName || "Stundenplan-Foto"}</span>
-                    </span>
-                    <button
-                      onClick={handleClearImage}
-                      className="text-slate-400 hover:text-rose-400 p-1 hover:bg-slate-800 rounded transition-colors"
-                      title="Foto entfernen"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="max-h-48 overflow-hidden rounded-lg flex items-center justify-center bg-black/40">
-                    <img
-                      src={selectedImage}
-                      alt="Stundenplan Vorschau"
-                      referrerPolicy="no-referrer"
-                      className="max-h-48 object-contain w-full rounded"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                    <span>Foto bereit zur KI-Erkennung</span>
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-amber-400 hover:underline"
-                    >
-                      Anderes Bild wählen
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] text-slate-400">Modus:</span>
-                <select
-                  value={targetMode}
-                  onChange={(e) => setTargetMode(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none"
-                >
-                  <option value="Schul-Vertretungsplan">Schul-Vertretungsplan</option>
-                  <option value="Wochenstundenplan">Wochenstundenplan (Klassen)</option>
-                  <option value="Privater Wochenplan">Privater Wochenplan / Uni</option>
-                </select>
-              </div>
-
-              <textarea
-                rows={6}
-                value={rawText}
-                onChange={(e) => setRawText(e.target.value)}
-                placeholder="Kopiere hier Vertretungs-Notizen oder Stundenplanzeilen ein..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 placeholder-slate-500 font-mono focus:outline-none focus:border-amber-500"
-              />
-            </div>
-          )}
-
-          {parseError && (
-            <div className="p-3 bg-rose-950/40 border border-rose-800/80 rounded-lg text-xs text-rose-300 flex items-start space-x-2">
-              <span className="font-bold flex-shrink-0">Hinweis:</span>
-              <span>{parseError}</span>
-            </div>
-          )}
-
-          <button
-            onClick={handleParse}
-            disabled={isParsing}
-            className="w-full flex items-center justify-center space-x-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold py-2.5 rounded-xl shadow-md transition-all disabled:opacity-50"
-          >
-            {isParsing ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>KI scannt mit Multi-Model Kaskade...</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {activeInputTab === "image" ? "Stundenplan-Foto per KI einlesen & eintragen" : "Plan-Text importieren & live synchronisieren"}
-                </span>
-              </>
-            )}
-          </button>
-
-          {/* Parse Result Summary & Engine Badge */}
-          {parseResult && (
-            <div className="p-3.5 bg-slate-950 rounded-xl border border-emerald-800/60 text-xs space-y-2.5 animate-in fade-in">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-1.5 text-emerald-400 font-bold">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Erfolgreich ins System übertragen!</span>
-                </div>
-                {parseEngineInfo && (
-                  <span className={`text-[10px] px-2 py-0.5 rounded font-mono font-semibold flex items-center space-x-1 ${
-                    parseEngineInfo.fallback 
-                      ? "bg-amber-950/80 text-amber-300 border border-amber-700/60"
-                      : "bg-blue-950/80 text-blue-300 border border-blue-700/60"
-                  }`}>
-                    {parseEngineInfo.fallback ? <Flame className="w-3 h-3 text-amber-400" /> : <Zap className="w-3 h-3 text-blue-400" />}
-                    <span>{parseEngineInfo.engine}</span>
-                  </span>
+                  <ImagePlus className="w-4 h-4" />
+                  {imageName ? `Bild: ${imageName}` : "Foto hochladen"}
+                </button>
+                {imageBase64 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageBase64(null);
+                      setImageName("");
+                    }}
+                    className="ml-3 text-xs font-medium text-slate-500 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
+                  >
+                    Entfernen
+                  </button>
                 )}
               </div>
-
-              {parseEngineInfo?.fallback && (
-                <div className="p-2 bg-amber-950/40 border border-amber-800/60 rounded-lg text-[11px] text-amber-200 flex items-center space-x-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                  <span>
-                    <strong>Ausfallsicherheit aktiv:</strong> Google KI war kurzzeitig 503 ausgelastet — die Kaskade hat nahtlos mit <strong>{parseEngineInfo.engine}</strong> ohne Datenverlust weitergearbeitet.
-                  </span>
-                </div>
-              )}
-
-              <p className="text-slate-300">{parseResult.summary}</p>
-              {parseResult.substitutions?.length > 0 && (
-                <div className="text-[11px] text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-800/40">
-                  ⚡ {parseResult.substitutions.length} Vertretungsmeldungen wurden synchronisiert.
-                </div>
-              )}
-              {parseResult.timetableEntries?.length > 0 && (
-                <div className="text-[11px] text-blue-300 bg-blue-950/30 p-2 rounded border border-blue-800/40 flex items-center justify-between">
-                  <span>🗓️ {parseResult.timetableEntries.length} Unterrichtsstunden eingetragen.</span>
-                  <span className="flex items-center space-x-1 text-emerald-400">
-                    <Palette className="w-3 h-3" />
-                    <span>Farben zugewiesen</span>
-                  </span>
-                </div>
-              )}
-              {parseResult.extractedSubjects?.length > 0 && (
-                <div className="space-y-2 mt-2">
-                  <div className="text-[12px] text-purple-300 bg-purple-950/40 p-2.5 rounded-lg border border-purple-800/50 flex items-center justify-between">
-                    <span className="font-semibold">📚 {parseResult.extractedSubjects.length} Fächer & Lehrkräfte erfolgreich angelegt:</span>
-                    <span className="text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-800/40 px-2 py-0.5 rounded font-medium">
-                      Im Notenrechner & Plan aktiv
-                    </span>
-                  </div>
-                  <div className="max-h-44 overflow-y-auto space-y-1 pr-1 divide-y divide-slate-800/60 bg-slate-950/60 rounded-lg p-2 border border-slate-800/70">
-                    {parseResult.extractedSubjects.map((sub: any, idx: number) => (
-                      <div key={idx} className="flex items-center justify-between py-1 text-xs first:pt-0 last:pb-0">
-                        <span className="font-medium text-slate-200 flex items-center space-x-1.5">
-                          <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-                          <span>{sub.name}</span>
-                        </span>
-                        <span className="text-purple-300 font-medium text-[11px] bg-purple-900/30 px-2 py-0.5 rounded border border-purple-800/30">
-                          {sub.teacher && sub.teacher !== "—" ? sub.teacher : "Keine Lehrkraft angegeben"}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
-          )}
-        </div>
 
-        {/* Right Column: AI Schedule Advisor & School Notification Generator */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Bot className="w-4 h-4 text-purple-400" />
-              <h3 className="text-sm font-bold text-white">KI-Assistent & Schulplan-Berater</h3>
-            </div>
-            {chatEngineInfo && (
-              <span className={`text-[10px] px-2 py-0.5 rounded font-mono font-semibold flex items-center space-x-1 ${
-                chatEngineInfo.fallback 
-                  ? "bg-amber-950/80 text-amber-300 border border-amber-700/60"
-                  : "bg-purple-950/80 text-purple-300 border border-purple-700/60"
-              }`}>
-                {chatEngineInfo.fallback ? <Flame className="w-3 h-3 text-amber-400" /> : <Bot className="w-3 h-3 text-purple-400" />}
-                <span>{chatEngineInfo.engine}</span>
-              </span>
+            {imageBase64 && (
+              <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 max-h-60 bg-slate-100 dark:bg-slate-950">
+                <img src={imageBase64} alt="Hochgeladener Stundenplan" className="w-full max-h-60 object-contain" />
+              </div>
             )}
+
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              Oder Text einfügen (z. B. „Montag 1. Mathe Hr. Weber R204“ oder Fächerliste)
+              <textarea
+                rows={5}
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+                placeholder={"Mo 1. Mathematik Fr. Becker R101\nMo 2. Deutsch Hr. Sommer R102\nDi 1. Englisch Fr. Miller R201"}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => runParse("gemini")}
+                disabled={loading || (!rawText.trim() && !imageBase64)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-sm font-medium cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                {loading ? "Analysiert..." : "Mit Gemini analysieren"}
+              </button>
+
+              <button
+                onClick={() => runParse("offline")}
+                disabled={loading || !rawText.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                Lokaler Text-Parser
+              </button>
+            </div>
           </div>
 
-          <p className="text-xs text-slate-400">
-            Nutze die Multi-Model KI für Raumkollisionsprüfungen, automatische Eltern-/Schüler-Mitteilungen für Schulausfälle oder smarte Klausurvorbereitung mit 100% Verfügbarkeit.
-          </p>
-
-          {/* Quick Prompts */}
-          <div className="flex flex-wrap gap-1.5 text-[11px]">
-            <button
-              onClick={() => handleAskAssistant("Erstelle eine offizielle Mitteilung für die heutigen Unterrichtsausfälle und Vertretungen.")}
-              className="bg-slate-950 hover:bg-slate-800 text-slate-300 px-2.5 py-1 rounded-md border border-slate-800 transition-colors"
-            >
-              📢 Mitteilung für Ausfälle
-            </button>
-            <button
-              onClick={() => handleAskAssistant("Gibt es heute Raum- oder Lehrerkonflikte in unserem Stundenplan?")}
-              className="bg-slate-950 hover:bg-slate-800 text-slate-300 px-2.5 py-1 rounded-md border border-slate-800 transition-colors"
-            >
-              🔍 Konfliktprüfung
-            </button>
-            <button
-              onClick={() => handleAskAssistant("Gib mir 3 effektive Lern- und Vorbereitungstipps für anstehende Schulaufgaben und Klausuren.")}
-              className="bg-slate-950 hover:bg-slate-800 text-slate-300 px-2.5 py-1 rounded-md border border-slate-800 transition-colors"
-            >
-              💡 Klausur-Lernstrategien
-            </button>
-          </div>
-
-          {/* Input field */}
-          <div className="flex space-x-2">
-            <input
-              type="text"
-              placeholder="z.B. Formuliere eine Eltern-Nachricht für die Hitzefrei-Regelung..."
-              value={chatQuery}
-              onChange={(e) => setChatQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleAskAssistant()}
-              className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-purple-500"
-            />
-            <button
-              onClick={() => handleAskAssistant()}
-              disabled={isAsking}
-              className="bg-purple-600 hover:bg-purple-500 text-white px-3.5 py-2 rounded-lg font-semibold text-xs transition-colors shadow flex items-center justify-center disabled:opacity-50"
-            >
-              {isAsking ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-
-          {/* Chat Answer Box */}
-          {chatAnswer && (
-            <div className="bg-slate-950 rounded-xl p-4 border border-slate-800 space-y-2 text-xs relative animate-in fade-in">
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-                <span className="text-[11px] font-bold text-purple-400 flex items-center space-x-1.5">
-                  <Bot className="w-3.5 h-3.5" />
-                  <span>Antwort ({chatEngineInfo?.engine || "PlanPulse KI"})</span>
-                </span>
+          {result && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Erkannte Vorschau
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {result.summary} · {result.engineUsed} ({result.modelUsed})
+                  </p>
+                </div>
                 <button
-                  onClick={handleCopy}
-                  className="flex items-center space-x-1 text-slate-400 hover:text-white text-[11px] bg-slate-900 px-2 py-0.5 rounded border border-slate-700 transition-colors"
+                  onClick={handleImport}
+                  disabled={result.timetableEntries.length === 0 && result.extractedSubjects.length === 0}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-medium cursor-pointer"
                 >
-                  {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  <span>{copied ? "Kopiert!" : "Kopieren"}</span>
+                  <Upload className="w-4 h-4" />
+                  In Plan übernehmen
                 </button>
               </div>
-              <div className="text-slate-300 whitespace-pre-wrap leading-relaxed font-sans text-xs">
-                {chatAnswer}
-              </div>
+
+              {result.timetableEntries.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-medium text-slate-500">
+                        <th className="py-2 pr-3">Tag</th>
+                        <th className="py-2 pr-3">Std.</th>
+                        <th className="py-2 pr-3">Fach</th>
+                        <th className="py-2 pr-3">Lehrkraft</th>
+                        <th className="py-2">Raum</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {result.timetableEntries.map((e, i) => (
+                        <tr key={i}>
+                          <td className="py-2 pr-3 font-medium">{e.day}</td>
+                          <td className="py-2 pr-3 font-mono tabular-nums">{e.period}</td>
+                          <td className="py-2 pr-3">{e.subject}</td>
+                          <td className="py-2 pr-3 text-slate-600 dark:text-slate-400">{e.teacher}</td>
+                          <td className="py-2 text-slate-600 dark:text-slate-400">{e.room}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {result.extractedSubjects.length > 0 && (
+                <div className="space-y-1.5">
+                  <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                    Erkannte Fächer ({result.extractedSubjects.length})
+                  </h3>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                    {result.extractedSubjects.map((s, i) => (
+                      <li key={i} className="py-1.5 flex items-center justify-between gap-4">
+                        <span className="font-medium text-slate-900 dark:text-slate-100">{s.name}</span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {s.teacher}
+                          {s.room ? ` · ${s.room}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
-
         </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col min-h-[420px]">
+          <div className="flex-1 p-5 space-y-4 overflow-y-auto">
+            {messages.length === 0 && (
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Stelle Fragen zu deinem Stundenplan, zur Prüfungsvorbereitung oder zu Lernzeiten.
+              </p>
+            )}
+            {messages.map((m, i) => (
+              <div
+                key={i}
+                className={`rounded-lg px-4 py-3 text-sm whitespace-pre-wrap ${
+                  m.role === "user"
+                    ? "bg-blue-700 text-white ml-12"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 mr-12"
+                }`}
+              >
+                {m.text}
+              </div>
+            ))}
+            {asking && <p className="text-sm text-slate-500">Antwort wird erstellt...</p>}
+          </div>
 
-      </div>
-
+          <form
+            onSubmit={handleAsk}
+            className="p-4 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="z. B. An welchem Tag habe ich am meisten Zeit zum Lernen?"
+              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={asking || !question.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-sm font-medium cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              Senden
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

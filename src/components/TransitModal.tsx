@@ -1,349 +1,228 @@
-import React, { useState, useEffect } from "react";
-import { Bus, Train, ArrowRight, MapPin, Clock, Search, X, Loader2, AlertCircle } from "lucide-react";
-import { safeFetchJson } from "../lib/api";
+import React, { useState } from "react";
+import { ArrowRight, Search, Train, X } from "lucide-react";
+import { apiRequest } from "../lib/api";
 
 interface TransitModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-interface Station {
+interface Stop {
   id: string;
   name: string;
 }
 
+interface Leg {
+  origin?: { name?: string };
+  destination?: { name?: string };
+  departure?: string | null;
+  arrival?: string | null;
+  departureDelay?: number;
+  line?: { name?: string; mode?: string };
+}
+
 interface Journey {
-  legs: {
-    origin: { name: string };
-    destination: { name: string };
-    departure: string;
-    arrival: string;
-    line?: { name: string };
-    delay?: number;
-  }[];
+  legs: Leg[];
+}
+
+function formatTime(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 }
 
 export const TransitModal: React.FC<TransitModalProps> = ({ isOpen, onClose }) => {
   const [fromQuery, setFromQuery] = useState("");
   const [toQuery, setToQuery] = useState("");
-  const [fromStation, setFromStation] = useState<Station | null>(null);
-  const [toStation, setToStation] = useState<Station | null>(null);
-  
-  const [fromSuggestions, setFromSuggestions] = useState<Station[]>([]);
-  const [toSuggestions, setToSuggestions] = useState<Station[]>([]);
-  
-  const [isSearchingFrom, setIsSearchingFrom] = useState(false);
-  const [isSearchingTo, setIsSearchingTo] = useState(false);
-  
+  const [fromStop, setFromStop] = useState<Stop | null>(null);
+  const [toStop, setToStop] = useState<Stop | null>(null);
+  const [fromResults, setFromResults] = useState<Stop[]>([]);
+  const [toResults, setToResults] = useState<Stop[]>([]);
   const [journeys, setJourneys] = useState<Journey[]>([]);
-  const [isLoadingJourneys, setIsLoadingJourneys] = useState(false);
+  const [source, setSource] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Debounced search for From Station
-  useEffect(() => {
-    if (!fromQuery || fromStation?.name === fromQuery) {
-      setFromSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      setIsSearchingFrom(true);
-      try {
-        const res = await safeFetchJson(`/api/transit/locations?query=${encodeURIComponent(fromQuery)}&results=5`);
-        if (res.ok && Array.isArray(res.data)) {
-          const results = res.data.filter((d: any) => d.id && d.name).slice(0, 5);
-          setFromSuggestions(results);
-        } else {
-          setFromSuggestions([]);
-        }
-      } catch (err) {
-        setFromSuggestions([{ id: "error", name: "⚠️ API derzeit nicht erreichbar" }]);
-      } finally {
-        setIsSearchingFrom(false);
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [fromQuery, fromStation]);
-
-  // Debounced search for To Station
-  useEffect(() => {
-    if (!toQuery || toStation?.name === toQuery) {
-      setToSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      setIsSearchingTo(true);
-      try {
-        const res = await safeFetchJson(`/api/transit/locations?query=${encodeURIComponent(toQuery)}&results=5`);
-        if (res.ok && Array.isArray(res.data)) {
-          const results = res.data.filter((d: any) => d.id && d.name).slice(0, 5);
-          setToSuggestions(results);
-        } else {
-          setToSuggestions([]);
-        }
-      } catch (err) {
-        setToSuggestions([{ id: "error", name: "⚠️ API derzeit nicht erreichbar" }]);
-      } finally {
-        setIsSearchingTo(false);
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [toQuery, toStation]);
-
-  const handleSearchJourneys = async () => {
-    if ((!fromStation && !fromQuery) || (!toStation && !toQuery)) {
-      setError("Bitte Start und Ziel eingeben.");
-      return;
-    }
-    setIsLoadingJourneys(true);
-    setError(null);
-    setJourneys([]);
-    
-    let finalFromStation = fromStation;
-    let finalToStation = toStation;
-    
-    try {
-      if (!finalFromStation) {
-        const res = await safeFetchJson(`/api/transit/locations?query=${encodeURIComponent(fromQuery)}&results=1`);
-        const results = (res.ok && Array.isArray(res.data) ? res.data : []).filter((d: any) => d.id && d.name);
-        if (results.length > 0) {
-           finalFromStation = results[0];
-           setFromStation(finalFromStation);
-        } else {
-           throw new Error("Start-Haltestelle nicht gefunden.");
-        }
-      }
-      
-      if (!finalToStation) {
-        const res = await safeFetchJson(`/api/transit/locations?query=${encodeURIComponent(toQuery)}&results=1`);
-        const results = (res.ok && Array.isArray(res.data) ? res.data : []).filter((d: any) => d.id && d.name);
-        if (results.length > 0) {
-           finalToStation = results[0];
-           setToStation(finalToStation);
-        } else {
-           throw new Error("Ziel-Haltestelle nicht gefunden.");
-        }
-      }
-
-      const res = await safeFetchJson(`/api/transit/journeys?from=${finalFromStation.id}&to=${finalToStation.id}&results=4`);
-      if (res.ok && res.data?.journeys && res.data.journeys.length > 0) {
-        setJourneys(res.data.journeys);
-      } else {
-        throw new Error("Keine Verbindungen gefunden.");
-      }
-    } catch (err: any) {
-      setError(err.message || "Fehler beim Laden der API.");
-    } finally {
-      setIsLoadingJourneys(false);
-    }
-  };
-
-  const formatTime = (isoString: string, delayInSeconds?: number) => {
-    if (!isoString) return "";
-    const date = new Date(isoString);
-    const timeStr = date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-    if (delayInSeconds && delayInSeconds > 0) {
-      const delayMin = Math.round(delayInSeconds / 60);
-      return (
-        <span className="flex items-center space-x-1">
-          <span className="line-through text-slate-500">{timeStr}</span>
-          <span className="text-red-400 font-bold">
-            {new Date(date.getTime() + delayInSeconds * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}
-          </span>
-        </span>
-      );
-    }
-    return timeStr;
-  };
 
   if (!isOpen) return null;
 
+  const searchStops = async (q: string, side: "from" | "to") => {
+    if (side === "from") {
+      setFromQuery(q);
+      setFromStop(null);
+    } else {
+      setToQuery(q);
+      setToStop(null);
+    }
+    if (q.trim().length < 2) {
+      side === "from" ? setFromResults([]) : setToResults([]);
+      return;
+    }
+    const res = await apiRequest<Stop[]>(`/api/transit/locations?query=${encodeURIComponent(q.trim())}`);
+    if (res.ok && Array.isArray(res.data)) {
+      side === "from" ? setFromResults(res.data) : setToResults(res.data);
+    }
+  };
+
+  const handleSearchJourneys = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const fromVal = fromStop?.id || fromQuery.trim();
+    const toVal = toStop?.id || toQuery.trim();
+    if (!fromVal || !toVal) return;
+
+    setLoading(true);
+    setError(null);
+    setJourneys([]);
+    const res = await apiRequest<{ source: string; journeys: Journey[] }>(
+      `/api/transit/journeys?from=${encodeURIComponent(fromVal)}&to=${encodeURIComponent(toVal)}&fromName=${encodeURIComponent(fromStop?.name || fromQuery)}&toName=${encodeURIComponent(toStop?.name || toQuery)}`
+    );
+    setLoading(false);
+    if (!res.ok || !res.data) {
+      setError(res.error || "Keine Verbindungen gefunden.");
+      return;
+    }
+    setSource(res.data.source);
+    setJourneys(res.data.journeys || []);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-        
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-800 bg-slate-800/50">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-600 flex items-center justify-center shadow-lg text-white">
-              <Bus className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-white tracking-tight">Bus & Bahn Live</h2>
-              <p className="text-xs text-slate-400">Echtzeit-Abfahrten für den Heimweg</p>
-            </div>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="transit-modal-title"
+    >
+      <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <Train className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+            <h2 id="transit-modal-title" className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              ÖPNV-Verbindungen
+            </h2>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
+            aria-label="Schließen"
+            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Content */}
-        <div className="p-4 overflow-y-auto space-y-6">
-          
-          {/* Inputs */}
-          <div className="space-y-4">
-            {/* From */}
+        <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+          <form onSubmit={handleSearchJourneys} className="space-y-3">
             <div className="relative">
-              <label className="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider">Start / Schule</label>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                Start-Haltestelle
                 <input
                   type="text"
-                  placeholder="Z.B. Würzburg Hbf"
                   value={fromQuery}
-                  onChange={(e) => {
-                    setFromQuery(e.target.value);
-                    if (fromStation) setFromStation(null);
-                  }}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-4 py-3 text-sm text-white placeholder-slate-500 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-all"
+                  onChange={(e) => searchStops(e.target.value, "from")}
+                  placeholder="z. B. München Hbf"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                 />
-                {isSearchingFrom && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-500 animate-spin" />}
-              </div>
-              
-              {fromSuggestions.length > 0 && !fromStation && (
-                <div className="absolute z-10 w-full mt-1 bg-slate-800 border border-slate-700 rounded-xl shadow-xl overflow-hidden">
-                  {fromSuggestions.map((s) => (
-                    <button
-                      key={s.id}
-                      disabled={s.id === "error"}
-                      onClick={() => {
-                        if (s.id === "error") return;
-                        setFromStation(s);
-                        setFromQuery(s.name);
-                        setFromSuggestions([]);
-                      }}
-                      className="w-full text-left px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-700 hover:text-white transition-colors border-b border-slate-700/50 last:border-0 flex items-center justify-between disabled:opacity-75 disabled:hover:bg-slate-800"
-                    >
-                      <span className={s.id === "error" ? "text-amber-400" : ""}>{s.name}</span>
-                    </button>
+              </label>
+              {fromResults.length > 0 && !fromStop && (
+                <ul className="mt-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto">
+                  {fromResults.map((s) => (
+                    <li key={s.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFromStop(s);
+                          setFromQuery(s.name);
+                          setFromResults([]);
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        {s.name}
+                      </button>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
 
-            {/* To */}
             <div className="relative">
-              <label className="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider">Ziel / Zuhause</label>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                Ziel-Haltestelle
                 <input
                   type="text"
-                  placeholder="Z.B. Sanderring"
                   value={toQuery}
-                  onChange={(e) => {
-                    setToQuery(e.target.value);
-                    if (toStation) setToStation(null);
-                  }}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-4 py-3 text-sm text-white placeholder-slate-500 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-all"
+                  onChange={(e) => searchStops(e.target.value, "to")}
+                  placeholder="z. B. Marienplatz"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                 />
-                {isSearchingTo && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-500 animate-spin" />}
-              </div>
-              
-              {toSuggestions.length > 0 && !toStation && (
-                <div className="absolute z-10 w-full mt-1 bg-slate-800 border border-slate-700 rounded-xl shadow-xl overflow-hidden">
-                  {toSuggestions.map((s) => (
-                    <button
-                      key={s.id}
-                      disabled={s.id === "error"}
-                      onClick={() => {
-                        if (s.id === "error") return;
-                        setToStation(s);
-                        setToQuery(s.name);
-                        setToSuggestions([]);
-                      }}
-                      className="w-full text-left px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-700 hover:text-white transition-colors border-b border-slate-700/50 last:border-0 flex items-center justify-between disabled:opacity-75 disabled:hover:bg-slate-800"
-                    >
-                      <span className={s.id === "error" ? "text-amber-400" : ""}>{s.name}</span>
-                    </button>
+              </label>
+              {toResults.length > 0 && !toStop && (
+                <ul className="mt-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto">
+                  {toResults.map((s) => (
+                    <li key={s.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToStop(s);
+                          setToQuery(s.name);
+                          setToResults([]);
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        {s.name}
+                      </button>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
 
             <button
-              onClick={handleSearchJourneys}
-              disabled={(!fromStation && !fromQuery) || (!toStation && !toQuery) || isLoadingJourneys}
-              className="w-full bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold py-3 rounded-xl flex items-center justify-center space-x-2 transition-all shadow-lg shadow-amber-600/20"
+              type="submit"
+              disabled={loading || !fromQuery.trim() || !toQuery.trim()}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-sm font-medium cursor-pointer"
             >
-              {isLoadingJourneys ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                <>
-                  <Search className="w-5 h-5" />
-                  <span>Verbindungen suchen</span>
-                </>
-              )}
+              <Search className="w-4 h-4" />
+              {loading ? "Suche Verbindungen..." : "Verbindungen suchen"}
             </button>
-          </div>
+          </form>
 
-          {/* Results */}
           {error && (
-            <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl p-4 flex items-start space-x-3 text-rose-400">
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-              <p className="text-sm">{error}</p>
+            <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+              {error}
             </div>
           )}
 
           {journeys.length > 0 && (
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-slate-300 flex items-center space-x-2">
-                <Clock className="w-4 h-4 text-amber-400" />
-                <span>Nächste Abfahrten</span>
-              </h3>
-              
-              <div className="space-y-3">
-                {journeys.map((j, idx) => {
-                  const firstLeg = j.legs[0];
-                  const lastLeg = j.legs[j.legs.length - 1];
-                  const transitLegs = j.legs.filter(l => l.line?.name);
-                  
-                  return (
-                    <div key={idx} className="bg-slate-950 border border-slate-800 rounded-xl p-4 hover:border-slate-700 transition-colors">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center space-x-2">
-                          <span className="text-lg font-bold text-white">
-                            {formatTime(firstLeg.departure, firstLeg.delay)}
-                          </span>
-                          <ArrowRight className="w-4 h-4 text-slate-500" />
-                          <span className="text-lg font-bold text-white">
-                            {formatTime(lastLeg.arrival, lastLeg.delay)}
-                          </span>
-                        </div>
-                        {transitLegs.length > 0 && (
-                          <div className="flex items-center space-x-1.5 flex-wrap justify-end">
-                            {transitLegs.map((l, i) => (
-                              <span key={i} className="bg-slate-800 text-amber-400 font-bold px-2.5 py-1 rounded-lg text-xs border border-slate-700">
-                                {l.line?.name}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      
-                      <div className="flex items-start space-x-3 text-sm">
-                        <div className="flex flex-col items-center mt-1">
-                          <div className="w-2.5 h-2.5 rounded-full bg-slate-600"></div>
-                          <div className="w-0.5 h-6 bg-slate-800"></div>
-                          <div className="w-2.5 h-2.5 rounded-full bg-amber-500"></div>
-                        </div>
-                        <div className="flex-1 space-y-1">
-                          <p className="text-slate-300 font-medium truncate">{firstLeg.origin.name}</p>
-                          <p className="text-slate-400 text-xs py-1">
-                            {j.legs.length > 1 ? `${j.legs.length - 1}x Umsteigen` : "Direktfahrt"}
-                          </p>
-                          <p className="text-slate-300 font-medium truncate">{lastLeg.destination.name}</p>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Quelle: {source === "transitous" ? "Transitous (Open Data)" : "Deutsche Bahn Vendo"}
               </div>
+              {journeys.map((j, idx) => {
+                const first = j.legs[0];
+                const last = j.legs[j.legs.length - 1];
+                const lines = j.legs.map((l) => l.line?.name).filter(Boolean).join(" → ");
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5"
+                  >
+                    <div className="flex items-center gap-2 text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                      <span>{formatTime(first?.departure)}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{formatTime(last?.arrival)}</span>
+                      {first?.departureDelay ? (
+                        <span className="text-xs font-sans text-amber-700 dark:text-amber-400">
+                          +{Math.round(first.departureDelay / 60)} min
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="text-xs text-slate-600 dark:text-slate-400">
+                      {lines || "Direktverbindung"} · {Math.max(0, j.legs.length - 1)} Umstieg(e)
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
-
         </div>
       </div>
     </div>
